@@ -1,9 +1,11 @@
+import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { money } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function Sales() {
+  await requireStaff();
   const sales = await db.sale.findMany({ orderBy: { createdAt: "desc" }, take: 50, include: { items: true } });
   return (
     <main className="space-y-3">

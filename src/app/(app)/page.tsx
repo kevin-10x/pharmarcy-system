@@ -1,9 +1,11 @@
+import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { day, money } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
 export default async function Overview() {
+  await requireStaff();
   const start = new Date(); start.setHours(0, 0, 0, 0);
   const soon = new Date(Date.now() + 60 * 864e5);
   const [meds, today] = await Promise.all([

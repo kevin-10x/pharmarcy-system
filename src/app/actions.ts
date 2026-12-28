@@ -3,13 +3,15 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { sign } from "@/lib/token";
+import { createSession, isConfigured, SESSION_MAX_AGE } from "@/lib/token";
+import { requireStaff } from "@/lib/auth";
 
 export async function login(_prev: string | null, fd: FormData) {
-  if (!process.env.ADMIN_PASSWORD || fd.get("password") !== process.env.ADMIN_PASSWORD)
+  if (!isConfigured()) return "Sign-in is temporarily unavailable. Contact the administrator.";
+  if (fd.get("password") !== process.env.ADMIN_PASSWORD)
     return "Wrong password. Check it and try again.";
-  (await cookies()).set("session", await sign("admin"), {
-    httpOnly: true, sameSite: "lax", path: "/", maxAge: 60 * 60 * 12,
+  (await cookies()).set("session", await createSession(), {
+    httpOnly: true, sameSite: "lax", path: "/", maxAge: SESSION_MAX_AGE,
     secure: process.env.NODE_ENV === "production",
   });
   redirect("/");
@@ -21,6 +23,7 @@ export async function logout() {
 }
 
 export async function addMedicine(fd: FormData) {
+  await requireStaff();
   await db.medicine.create({
     data: {
       name: String(fd.get("name")).trim(),
@@ -36,17 +39,20 @@ export async function addMedicine(fd: FormData) {
 }
 
 export async function restock(fd: FormData) {
+  await requireStaff();
   const qty = Number(fd.get("qty"));
   if (qty > 0) await db.medicine.update({ where: { id: String(fd.get("id")) }, data: { stock: { increment: qty } } });
   revalidatePath("/", "layout");
 }
 
 export async function deleteMedicine(fd: FormData) {
+  await requireStaff();
   await db.medicine.delete({ where: { id: String(fd.get("id")) } });
   revalidatePath("/", "layout");
 }
 
 export async function checkout(items: { id: string; qty: number }[]) {
+  await requireStaff();
   if (!Array.isArray(items) || items.length === 0)
     return { ok: false as const, error: "The cart is empty." };
   const ids = new Set<string>();

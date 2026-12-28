@@ -1,3 +1,4 @@
+import { requireStaff } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { addMedicine, deleteMedicine, restock } from "@/app/actions";
 import { day, money } from "@/lib/format";
@@ -5,6 +6,7 @@ import { day, money } from "@/lib/format";
 export const dynamic = "force-dynamic";
 
 export default async function Inventory({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  await requireStaff();
   const { q = "" } = await searchParams;
   const meds = await db.medicine.findMany({
     where: q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { sku: { contains: q, mode: "insensitive" } }] } : {},
