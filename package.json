@@ -9,7 +9,7 @@
     "postinstall": "prisma generate",
     "stage:pharmacy": "node staging/pharmacy/server.mjs",
     "stage:seed": "node staging/pharmacy/seed.mjs",
-    "test:pharmacy": "node --test tests/session.test.mjs tests/billing.test.mjs tests/pharmacy-stage.test.mjs"
+    "test:pharmacy": "node --test tests/session.test.mjs tests/billing.test.mjs tests/pharmacy-stage.test.mjs tests/pharmacy-central-stage.test.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.0.0",

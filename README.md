@@ -97,3 +97,31 @@ Run `npm run test:pharmacy`. The integration test launches the real private HTTP
 3. Add a separate durable software-license ledger and access entitlement model for real users; do not collect pharmacy retail proceeds into Hauzral's subscription account. Keep patient/clinical data outside this demo and obtain a separate security/privacy review before any real records.
 4. Review actual Paystack sandbox account, approved KES plans/channel support and a dedicated or shared isolated test webhook router. Verify initialization with provider references, payment success only after signed event plus server verification, explicit cancel/reconciliation process, and timeout/replay/duplicate/audit behavior. M-Pesa manual renewal is not auto-renewal.
 5. Complete tenant-isolation, auth, database migration/rollback, concurrency, recovery, security and usability testing; separately approve actual prices, live keys, financial account routing, customer communications and production rollout. No production modifications were made for this pilot.
+
+## Shared central billing pilot — KSh 500 / 30 days, still private synthetic only
+
+The owner-approved Pharmacy POS software-license price is now **KSh 500 per 30 days** (50,000 KES minor units) in the shared central billing candidate. No public price or real payment is launched. The original direct calendar-month mock remains a separate illustrative prototype, **not the approved central catalog**. Switching modes cannot expose direct checkout routes or mix their separate ledgers.
+
+After seeding the local synthetic pharmacy accounts above, obtain/extract the pinned **Hauzral Central Billing candidate** (commit `bcf0575295e407f2bc21a90d1f2d89657567ca97`). Set its absolute extracted directory and explicitly activate the private fixture:
+
+```sh
+# Same synthetic owner/staff database; no live provider or network.
+export PHARMACY_STAGE_MODE=synthetic
+export PHARMACY_STAGE_BILLING_MODE=central-fixture
+export PHARMACY_STAGE_CENTRAL_CANDIDATE_DIR=/absolute/path/to/hauzral-central-billing-candidate
+npm run stage:pharmacy
+```
+
+The server verifies the pinned Worker/auth/catalog/migration file fingerprints before importing the actual Worker with an **in-process mock provider only**. It creates a separate local `pharmacy-central-stage.sqlite` ledger next to the stage database; preserve that private file across restarts. Generated synthetic keys stay server-side in that local fixture file, never in HTML, Git, or chat. This is not an actual Cloudflare/D1 or Paystack sandbox deployment; no public host, payment prompt, live keys, account data or network call. The fixture will refuse incompatible central source rather than silently adapting. Use only the pinned candidate, not a live or unknown service.
+
+Sign in as the pharmacy's individually provisioned synthetic owner. The server binds the trusted owner/tenant from the stored membership and session, derives stable test tenant and actor IDs, and signs a 90-second HS256 assertion with the **pharmacy-pos-only** synthetic key. No client-supplied actor, tenant, email, amount or price is accepted in billing requests. Owner password reauthorization, same-origin and CSRF checks remain required. The central UI displays only validated test catalog/status (30 days, KES 500, manual renewal; no auto-renew), one pending reference, and test receipt. No access is granted in the real product. Weak connectivity: use “Lost notification; verify later”, then **Check saved central payment**. Restarting the app preserves both ledgers and the stable logical request key; if initialization itself is uncertain, the saved reference must be reviewed/verified without creating another payment or changing its channel. Central billing and inventory remain separate.
+
+The default mode remains `direct-mock`, separate and illustrative. A diagnostic `PHARMACY_STAGE_CENTRAL_NO_KEY=1` fails closed; it never falls back to direct payment. For optional local contract integration tests with the exact candidate directory:
+
+```sh
+PHARMACY_CENTRAL_TEST_DIR=/absolute/path/to/hauzral-central-billing-candidate npm run test:pharmacy
+```
+
+The hosted tests always exercise the adapter contract/no-key/role/invalid-response suite and direct stage. The actual Worker HTTP integration test requires the fingerprinted central candidate directory and is skipped if absent; it was independently exercised locally. It verifies two tenant owners and staff, server-derived identities, cross-product/tenant reference denial, KES 50,000 minor units, lost notification and lost initialization recovery across restart, exactly one verified receipt and unchanged expiry after signed replay, and no-key failure. No secrets or real provider calls.
+
+**Before a real central staging connection:** verify the dedicated central HTTPS sandbox Worker/D1 and approved Paystack test key activation independently; replace only the local fixture transport with a reviewed authenticated server-only HTTPS transport and provision a distinct Pharmacy assertion key securely. Verify real tenant ownership, roles and cross-app/server authorization and test webhook routing end-to-end. Production entitlement/access checks, tenant migration, live settlement, security/privacy and launch approval remain outstanding. Do not publish this private pilot or merge it into the legacy production branch.

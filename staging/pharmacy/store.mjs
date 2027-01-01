@@ -43,6 +43,7 @@ export function openStore(env = process.env) {
       status TEXT NOT NULL CHECK(status IN ('pending','paid')),authorizationUrl TEXT,
       providerTransactionId TEXT UNIQUE,verifiedAt INTEGER,
       UNIQUE(tenant,period),CHECK((status='paid')=(providerTransactionId IS NOT NULL AND verifiedAt IS NOT NULL)));
+    CREATE TABLE IF NOT EXISTS central_request(tenant TEXT PRIMARY KEY REFERENCES tenant(id), actor TEXT NOT NULL REFERENCES account(id), key TEXT NOT NULL UNIQUE, channel TEXT NOT NULL, priorReceipt TEXT, settled INTEGER NOT NULL DEFAULT 0 CHECK(settled IN (0,1)));
     CREATE TABLE IF NOT EXISTS mock_transaction(id INTEGER PRIMARY KEY AUTOINCREMENT,reference TEXT UNIQUE NOT NULL REFERENCES license_checkout(reference),
       amount INTEGER NOT NULL,email TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','success')),channel TEXT);
   `);
@@ -149,5 +150,22 @@ export function openStore(env = process.env) {
     if(!["card","mobile_money"].includes(channel))return false;
     return Number(db.prepare("UPDATE mock_transaction SET status='success', channel=coalesce(channel,?) WHERE reference=? AND EXISTS(SELECT 1 FROM license_checkout WHERE reference=? AND tenant=?)").run(channel,ref,ref,tenant).changes)===1;
   }
-  return {db,secret,provision,owner,login,authenticate,logout,reauthorize,inventory,restock,remove,add,findReference,receipts,ledger,mockFetch,complete};
+  // Reuse a persisted logical key if the response was lost; retire only after a
+  // newly verified central receipt, never after a timeout or a browser claim.
+  function centralKey(actor,channel,view) {
+    return transaction(()=>{
+      let row=db.prepare("SELECT * FROM central_request WHERE tenant=?").get(actor.tenant);
+      if(row&&!row.settled&&view.receipt&&view.receipt.reference!==row.priorReceipt){
+        db.prepare("UPDATE central_request SET settled=1 WHERE tenant=?").run(actor.tenant);row={...row,settled:1};
+      }
+      if(row&&!row.settled){
+        if(row.actor!==actor.id||row.channel!==channel)throw Error("Existing central request needs verification");
+        return row.key;
+      }
+      const key=randomUUID();
+      db.prepare("INSERT INTO central_request(tenant,actor,key,channel,priorReceipt,settled) VALUES(?,?,?,?,?,0) ON CONFLICT(tenant) DO UPDATE SET actor=excluded.actor,key=excluded.key,channel=excluded.channel,priorReceipt=excluded.priorReceipt,settled=0").run(actor.tenant,actor.id,key,channel,view.receipt?.reference??null);
+      return key;
+    });
+  }
+  return {centralKey,db,secret,provision,owner,login,authenticate,logout,reauthorize,inventory,restock,remove,add,findReference,receipts,ledger,mockFetch,complete};
 }

@@ -36,7 +36,7 @@ jobs:
         run: npm ci
 
       - name: Run security and sandbox billing tests
-        run: node --experimental-strip-types --test tests/session.test.mjs tests/billing.test.mjs tests/pharmacy-stage.test.mjs
+        run: node --experimental-strip-types --test tests/session.test.mjs tests/billing.test.mjs tests/pharmacy-stage.test.mjs tests/pharmacy-central-stage.test.mjs
 
       - name: Build application
         run: npm run build

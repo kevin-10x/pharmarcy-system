@@ -2,8 +2,12 @@
 import http from "node:http";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {openStore} from "./store.mjs";
+import {openCentralFixture} from "./central-fixture.mjs";
 import {initialize, callback, webhook, validSignature} from "../../src/lib/billing-core.ts";
-const store=openStore(), port=Number(process.env.PHARMACY_STAGE_PORT??41938);
+const store=openStore(), billingMode=process.env.PHARMACY_STAGE_BILLING_MODE??"direct-mock";
+if(!["direct-mock","central-fixture"].includes(billingMode))throw Error("Unknown synthetic billing mode");
+const central=billingMode==="central-fixture"?await openCentralFixture(process.env):null;
+const port=Number(process.env.PHARMACY_STAGE_PORT??41938);
 if(!Number.isInteger(port)||port<0||port>65535)throw Error("Invalid local port");
 const amount=Number(process.env.PHARMACY_STAGE_PRICE_MINOR??100000);
 if(!Number.isInteger(amount)||amount<100||amount>100000000)throw Error("Invalid illustrative KES minor-unit price");
@@ -73,6 +77,21 @@ function inventory(actor,q) {
  return page("Inventory",add+'<section class="card"><form method="get" action="/inventory"><label>Search by name or SKU<input name="q" maxlength="100" value="'+esc(q)+'"></label><button class="quiet">Search</button></form><div class="table"><table><thead><tr><th>Product</th><th>Price (KSh)</th><th>Stock</th><th>Expiry</th><th>Restock</th><th>Actions</th></tr></thead><tbody>'+
  items.map(x=>'<tr><td><strong>'+esc(x.name)+'</strong><br><small>'+esc(x.sku)+' · '+esc(x.category)+'</small></td><td>'+esc(money(x.priceCents))+'</td><td class="'+(x.stock<=x.reorderLevel?"low":"")+'">'+x.stock+' / reorder at '+x.reorderLevel+'</td><td>'+esc(x.expiry)+'</td><td><form method="post" action="/inventory/restock">'+csrfField(actor)+'<input type="hidden" name="id" value="'+esc(x.id)+'"><label>+Qty<input aria-label="Add stock for '+esc(x.name)+'" type="number" name="qty" min="1" max="1000000" required></label><button class="quiet">Add</button></form></td><td>'+(actor.role==="owner"?'<form method="post" action="/inventory/delete">'+csrfField(actor)+'<input type="hidden" name="id" value="'+esc(x.id)+'"><button class="alert">Delete</button></form>':'')+'</td></tr>').join("")+'</tbody></table></div></section>',actor);
 }
+function centralBilling(actor,view){
+ const header='<section class="card"><h2>Shared Hauzral software billing</h2><p>Private central test fixture only. No public checkout, actual entitlement, merchant money, prescriptions or patient data.</p>';
+ if(!view)return page("Software license billing",header+'<p>Central sandbox unavailable. No payment or access presumed.</p></section>',actor);
+ const pending=view.pending,receipt=view.receipt,pass=view.testPass;
+ let html=header+'<p><strong>'+esc(money(view.amountMinor))+'</strong> / 30 days. Approved private test catalog. Manual one-time renewal only (no auto-debit).</p>';
+ if(pass.active)html+='<p class="status">Verified simulated pass until '+esc(new Intl.DateTimeFormat("en-KE",{timeZone:"Africa/Nairobi",dateStyle:"medium",timeStyle:"short"}).format(new Date(pass.expiresAt)))+' EAT.</p>';
+ if(receipt)html+='<p class="receipt">Verified test receipt: '+esc(receipt.reference)+' · '+esc(money(receipt.amountMinor))+'</p>';
+ if(pending){
+  html+='<p class="receipt">Pending central reference: '+esc(pending.reference)+'</p><p>'+ (pending.checkoutUrl?'Resume the existing simulated checkout; do not start another.':'Initialization uncertain. Verify the saved reference; do not start another payment.')+'</p>';
+  if(pending.checkoutUrl)html+='<p><a href="/central/mock/checkout?reference='+encodeURIComponent(pending.reference)+'">Resume simulated checkout</a></p>';
+  html+='<form method="post" action="/billing/central/check">'+csrfField(actor)+'<input type="hidden" name="reference" value="'+esc(pending.reference)+'"><button>Check saved central payment</button></form>';
+ }else if(!pass.active)html+='<form method="post" action="/billing/central/start">'+csrfField(actor)+'<label>Confirm your individual owner password<input type="password" name="ownerPassword" required autocomplete="current-password"></label><label>Simulate payment method<select name="channel"><option value="mobile_money">M-Pesa · manual renewal</option><option value="card">Card simulation</option></select></label><button>Start simulated central renewal</button></form>';
+ html+='</section><p>No real license access is granted; pharmacy inventory remains separate.</p>';
+ return page("Software license billing",html,actor);
+}
 function billing(actor) {
  const receipts=store.receipts(actor.tenant);
  return page("Software license billing",'<section class="card"><h2>Hauzral Pharmacy · monthly software license</h2><p><strong>'+esc(money(amount))+'</strong> illustrative per calendar month (East Africa Time).</p><p>Manual one-time renewal. Simulated M-Pesa or card checkout; never a real payment, no automatic debit, no retail or medical sale. A saved reference can be checked after losing connectivity, without initiating a second payment.</p><form action="/billing/initialize" method="post">'+csrfField(actor)+'<label>Confirm your individual owner password<input type="password" name="ownerPassword" required autocomplete="current-password"></label><button>Start or resume simulated renewal</button></form></section><section class="card"><h2>Saved test receipts</h2>'+
@@ -85,6 +104,7 @@ async function handle(req,res) {
  const url=new URL(req.url,origin),path=url.pathname,method=req.method;
  if(!["GET","POST"].includes(method))return error(res,405,"Unsupported method");
  const session=rawCookie(req),actor=store.authenticate(session);
+ if(central&&path==="/api/billing/webhook")return error(res,404,"Direct mock disabled in central mode");
  // Test-only webhook. It cannot be routed to any external provider.
  if(path==="/api/billing/webhook"&&method==="POST"){
    const body=await raw(req,128*1024),headers=new Headers(req.headers);
@@ -130,6 +150,42 @@ async function handle(req,res) {
    catch{return error(res,409,"Sample SKU already exists",actor);}
    return redirect(res,"/inventory");
  }
+ if(central&&(path.startsWith("/billing")||path.startsWith("/central/")||path.startsWith("/mock")||path==="/api/billing/callback")){
+   if(actor.role!=="owner")return error(res,403,"Billing owner role required",actor);
+   if(path==="/billing"&&method==="GET"){
+     const r=await central.operate(actor,"status",{});
+     return send(res,r.status,centralBilling(actor,r.status===200?r.body:null));
+   }
+   if(path==="/billing/central/start"&&method==="POST"){
+     if([...f.keys()].some(k=>!["csrf","ownerPassword","channel"].includes(k))||f.getAll("channel").length!==1)return error(res,400,"Unexpected billing fields",actor);
+     if(!store.reauthorize(actor,formField(f,"ownerPassword",256)))return error(res,403,"Billing owner authorization required",actor);
+     const channel=f.get("channel");if(!["mobile_money","card"].includes(channel))return error(res,400,"Invalid synthetic channel",actor);
+     const status=await central.operate(actor,"status",{});
+     if(status.status!==200)return error(res,status.status,status.body.error,actor);
+     if(status.body.testPass.active||status.body.pending)return redirect(res,"/billing");
+     let key;try{key=store.centralKey(actor,channel,status.body);}catch{return error(res,409,"Existing request must be verified",actor);}
+     const r=await central.operate(actor,"checkout",{idempotencyKey:key,channel});
+     // Even on an ambiguous response, do not create another checkout. Show the saved reference.
+     if(r.status!==200)return redirect(res,"/billing");
+     return redirect(res,r.body.pending?.checkoutUrl?"/central/mock/checkout?reference="+encodeURIComponent(r.body.pending.reference):"/billing");
+   }
+   if(path==="/billing/central/check"&&method==="POST"){
+     if([...f.keys()].some(k=>!["csrf","reference"].includes(k)))return error(res,400,"Unexpected billing fields",actor);
+     const ref=formField(f,"reference",60),r=await central.operate(actor,"verify",{reference:ref});
+     return r.status===200?redirect(res,"/billing"):error(res,r.status,r.body.error,actor);
+   }
+   if(path==="/central/mock/checkout"||path==="/central/mock/complete"){
+     const ref=method==="POST"?f.get("reference"):url.searchParams.get("reference");
+     const status=await central.operate(actor,"status",{});
+     if(status.status!==200||status.body.pending?.reference!==ref||!status.body.pending.checkoutUrl)return error(res,404,"Unknown central fixture reference",actor);
+     if(path.endsWith("/checkout")&&method==="GET")return send(res,200,page("Simulated central checkout",'<section class="card"><p>'+esc(money(status.body.amountMinor))+' / 30 days software license only · '+esc(status.body.pending.channel==="mobile_money"?"M-Pesa manual":"card")+' simulation. No real phone/card or SMS.</p><form method="post" action="/central/mock/complete">'+csrfField(actor)+'<input type="hidden" name="reference" value="'+esc(ref)+'"><label>Connectivity scenario<select name="delivery"><option value="normal">Normal synthetic notification</option><option value="lost">Lost notification; verify later</option></select></label><button>Simulate successful test payment</button></form></section>',actor));
+     if(path.endsWith("/complete")&&method==="POST"){
+       if(!["normal","lost"].includes(f.get("delivery")))return error(res,400,"Invalid simulation",actor);
+       return await central.complete(actor,ref,f.get("delivery"))?redirect(res,"/billing"):error(res,503,"Central notification pending; verify saved reference",actor);
+     }
+   }
+   return error(res,404,"Direct mock disabled in central mode",actor);
+ }
  if(path.startsWith("/billing")||path.startsWith("/mock")||path==="/api/billing/callback"){
    if(actor.role!=="owner")return error(res,403,"Billing owner role required",actor);
    if(path==="/billing"&&method==="GET")return send(res,200,billing(actor));
@@ -164,4 +220,4 @@ async function handle(req,res) {
 }
 const server=http.createServer((req,res)=>handle(req,res).catch(()=>{if(!res.headersSent)error(res,503,"Synthetic stage unavailable");else res.end();}));
 server.listen(port,"127.0.0.1",()=>{origin="http://127.0.0.1:"+server.address().port;console.log("READY "+origin);});
-for(const signal of ["SIGTERM","SIGINT"])process.on(signal,()=>server.close(()=>{store.db.close();process.exit(0);}));
+for(const signal of ["SIGTERM","SIGINT"])process.on(signal,()=>server.close(()=>{central?.close();store.db.close();process.exit(0);}));
