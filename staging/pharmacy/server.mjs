@@ -36,7 +36,7 @@ function page(title,body,actor=null) {
  '</header><h1>'+esc(title)+'</h1>'+body+'<footer class="muted">Local training pilot. Not the live pharmacy POS; no patients, real sales, SMS or payment prompts.</footer></main></body></html>';
 }
 function send(res,status,body,headers={}){
- res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
+ res.writeHead(status,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff","referrer-policy":"same-origin","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers});
  res.end(body);
 }
 const redirect=(res,location,headers={})=>send(res,303,"",{location,...headers});

@@ -49,7 +49,7 @@ test("private pharmacy staging: persistent authenticated accounts, tenant-scoped
   assert.equal((await post("/login",{email:"owner-a@example.com",password:"wrong"})).status,401);
   const a=await login("owner-a@example.com",passwordA), b=await login("owner-b@example.com",passwordB), sf=await login("staff-a@example.com",passwordStaff);
   const aInventory=await get("/inventory",a.cookie);
-  assert.equal(aInventory.status,200);assert.match(aInventory.headers.get("content-security-policy"),/form-action 'self'/);
+  assert.equal(aInventory.status,200);assert.equal(aInventory.headers.get("referrer-policy"),"same-origin");assert.match(aInventory.headers.get("content-security-policy"),/form-action 'self'/);
   const html=await aInventory.text();assert.match(html,/viewport/);assert.match(html,/Reorder at/i);assert.match(html,new RegExp(aId));assert.doesNotMatch(html,new RegExp(bId));
   assert.equal((await post("/inventory/restock",{csrf:a.csrf,id:bId,qty:5},a.cookie)).status,404);
   assert.equal((await post("/inventory/restock",{csrf:"wrong",id:aId,qty:5},a.cookie)).status,403);
@@ -61,6 +61,7 @@ test("private pharmacy staging: persistent authenticated accounts, tenant-scoped
   assert.equal((await get("/billing",sf.cookie)).status,403);
   assert.equal((await post("/billing/initialize",{csrf:sf.csrf,ownerPassword:passwordStaff},sf.cookie)).status,403);
   assert.equal((await post("/billing/initialize",{csrf:a.csrf,ownerPassword:passwordA},a.cookie,{Origin:"https://evil.example"})).status,403);
+  assert.equal((await post("/billing/initialize",{csrf:a.csrf,ownerPassword:passwordA},a.cookie,{Origin:"null"})).status,403);
   assert.equal((await post("/billing/initialize",{csrf:a.csrf,ownerPassword:"wrong"},a.cookie)).status,403);
   const bill=await post("/billing/initialize",{csrf:a.csrf,ownerPassword:passwordA,amount:"1",tenant:"demo-nairobi",email:"fake@example.com"},a.cookie);
   assert.equal(bill.status,303);const loc=bill.headers.get("location"),ref=new URL(loc,origin).searchParams.get("reference");assert.match(loc,/^\/mock\/checkout/);
