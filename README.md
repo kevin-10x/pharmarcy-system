@@ -33,3 +33,22 @@ npm run dev
 - Prices are stored as integer cents.
 - Single shared staff password. For multiple staff roles and audit trails, add per-user accounts (e.g. Auth.js) before storing patient data.
 - This system tracks stock and sales only; it does not handle prescriptions or controlled-substance registers, which have legal requirements in most countries.
+
+## Pharmacy software license billing — test mode only
+
+This candidate adds a separate, one-time monthly license checkout for the pharmacy's **Hauzral software subscription**. It does not collect money for medicines, medical services, patient records, prescriptions, third-party pharmacies, or sales. Existing inventory/checkout logic is untouched. It never unlocks actual production access. The existing app is single-tenant and uses one shared staff login; do not offer a multi-tenant live SaaS product until real isolated tenant accounts, owner roles, and data/access-policy review are complete.
+
+Default: disabled. Never activate this candidate on production or use live Paystack keys. For a private, synthetic-data staging instance:
+
+1. Provision a separate, empty PostgreSQL database with a name ending in `_billing_test`, using a dedicated restricted account. Apply only `prisma/billing-test.sql` to that database after confirming the database name. Do not run against inventory/sales.
+2. Set the existing app's **staging-only** staff authentication variables. Add the commented `BILLING_*` variables in `.env.example` to the preview's server environment. Use an independent random billing owner password (32+ chars), one distinct synthetic tenant ID, an example.com/org/net test email, and an illustrative KES minor-unit monthly price. No plan or recurring charge is created. Leave live keys and production credentials unset.
+3. Use a `sk_test_` secret from your verified Paystack sandbox and the exact HTTPS preview origin. Never paste a secret in chat or commit it. This version uses Paystack-hosted **test card checkout** only. To simulate a payment, test card details must come from Paystack's test-payment documentation. Do not use a real card or phone.
+4. For this preview, configure a dedicated Paystack **test** webhook endpoint at `https://<preview>/api/billing/webhook` for `charge.success`. Do not overwrite a shared endpoint already serving other apps. If the modern timestamped signing secret is available, set `PAYSTACK_TEST_WEBHOOK_SECRET` (the entire `whsec_` value); otherwise legacy `x-paystack-signature` HMAC is accepted. Modern configured mode fails closed on a missing or invalid modern signature. If multiple apps share an account, route through an approved shared webhook router before production.
+5. Sign in as synthetic staff, visit Billing (test), and enter the separate owner password. The server reserves one reference per tenant/calendar month and computes the KES amount without accepting client price or email input. Paystack returns to the authenticated callback; the webhook independently verifies against Paystack. The saved test-domain reference, amount, currency, customer email, and unique provider transaction ID must match. Repeats do not create a second paid receipt. A failed/ambiguous checkout is deliberately not automatically retried; review its saved reference before any recovery. The UI displays actual persisted test receipt status, not a success query parameter.
+6. Run `node --test tests/session.test.mjs tests/billing.test.mjs` on Node 22.18+ or 24 (tests mock provider and ledger). Perform a real sandbox end-to-end test only after all staging prerequisites and tenant/owner authorization are confirmed; no real keys or external transactions were used during development.
+
+Official docs:
+- https://paystack.com/docs/payments/accept-payments/
+- https://paystack.com/docs/payments/verify-payments/
+- https://paystack.com/docs/payments/webhooks/
+- https://paystack.com/docs/payments/test-payments/
