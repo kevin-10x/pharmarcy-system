@@ -19,6 +19,8 @@ export type BillingDeps = {
   staff: (req: Request) => Promise<boolean>;
   ledger: () => Ledger;
   fetcher?: typeof fetch;
+  ownerPasswordValid?: (password: string) => Promise<boolean>;
+  checkoutChannels?: ('card' | 'mobile_money')[];
   now?: () => Date;
 };
 
@@ -127,10 +129,11 @@ export async function initialize(req: Request, deps: BillingDeps): Promise<Respo
   if (req.headers.get("origin") !== cfg.origin) return json(403, {error:"Invalid origin"});
   try {
     const body = new URLSearchParams((await rawBody(req, 4096)).toString("utf8"));
-    if (body.getAll("ownerPassword").length !== 1 || !equals(body.get("ownerPassword")!, cfg.ownerPassword))
+    if (body.getAll("ownerPassword").length !== 1 || !(deps.ownerPasswordValid ? await deps.ownerPasswordValid(body.get("ownerPassword")!) : equals(body.get("ownerPassword")!, cfg.ownerPassword)))
       return json(403, {error:"Billing owner authorization required"});
     // Prices, owner email and tenant come exclusively from server configuration.
-    const period = (deps.now?.() ?? new Date()).toISOString().slice(0,7);
+    const parts = new Intl.DateTimeFormat("en-CA", {timeZone:"Africa/Nairobi",year:"numeric",month:"2-digit"}).formatToParts(deps.now?.() ?? new Date());
+    const period = parts.find(p=>p.type==="year")!.value + "-" + parts.find(p=>p.type==="month")!.value;
     const ledger = deps.ledger();
     const pending: Checkout = { reference: "pharmacy-test-" + randomUUID(), tenant: cfg.tenant,
       period, amount: cfg.amount, email: cfg.email, status: "pending", authorizationUrl: null };
@@ -147,7 +150,7 @@ export async function initialize(req: Request, deps: BillingDeps): Promise<Respo
       body:JSON.stringify({
         reference:row.reference, amount:String(row.amount), currency:"KES", email:row.email,
         callback_url: cfg.origin + "/api/billing/callback",
-        channels:["card"], // test-only manual renewal; no mandate or live rails
+        channels:deps.checkoutChannels ?? ["card"], // local simulator can model mobile money; no mandates
         metadata: { purpose:"pharmacy-software-license-test", period:row.period },
       }),
     });
