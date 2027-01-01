@@ -6,6 +6,7 @@ const links = [
   { href: "/pos", label: "POS" },
   { href: "/inventory", label: "Inventory" },
   { href: "/sales", label: "Sales" },
+  { href: "/billing", label: "Billing (test)" },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {

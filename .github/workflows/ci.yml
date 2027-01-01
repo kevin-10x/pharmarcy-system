@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, security/vercel-pharmacy-20261228]
   push:
     branches: [main]
 
@@ -34,6 +34,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Run security and sandbox billing tests
+        run: node --experimental-strip-types --test tests/session.test.mjs tests/billing.test.mjs tests/pharmacy-stage.test.mjs tests/pharmacy-central-stage.test.mjs
 
       - name: Build application
         run: npm run build
